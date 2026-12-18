@@ -1,0 +1,9 @@
+id: vnc-exposed
+name: VNC 원격접속 노출
+severity: medium
+order: 340
+match:
+  detected: [vnc]
+rules:
+  - result: 불량
+    message: "VNC 원격접속 노출"

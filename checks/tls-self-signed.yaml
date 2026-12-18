@@ -1,0 +1,12 @@
+id: tls-self-signed
+name: 자체서명 인증서
+description: 인증서 주체(Subject)와 발급자(Issuer)가 같다
+severity: low
+order: 230
+match:
+  tls: true
+rules:
+  - when:
+      self_signed: true
+    result: 불량
+    message: "자체서명 인증서"

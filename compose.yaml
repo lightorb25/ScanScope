@@ -1,0 +1,49 @@
+# web(scanner)과 점검 워커(worker)를 분리해 실행한다. 둘은 같은 이미지와 데이터 볼륨을 쓴다.
+# 점검 트래픽이 Docker NAT가 아닌 호스트의 IP와 라우팅으로 나가도록 호스트 네트워크를 사용한다(Linux 전용).
+x-scanscope: &scanscope
+  build: .
+  image: scanscope:latest
+  network_mode: host
+  environment:
+    PORT: ${PORT:-9801}
+    ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+    ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:?Set ALLOWED_NETWORKS in .env}
+    MAX_TARGET_ADDRESSES: ${MAX_TARGET_ADDRESSES:-65536}
+    NMAP_TIMEOUT_HOURS: ${NMAP_TIMEOUT_HOURS:-0}
+    NMAP_FULL_TIMEOUT_HOURS: ${NMAP_FULL_TIMEOUT_HOURS:-0}
+    CREDENTIAL_CHECK: ${CREDENTIAL_CHECK:-1}
+    DEFAULT_CREDENTIALS: ${DEFAULT_CREDENTIALS:-}
+    CHECK_EDITOR: ${CHECK_EDITOR:-1}
+    CHECK_ADMIN_ROLE: ${CHECK_ADMIN_ROLE:-scanscope-admin}
+    KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-}
+    KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
+    KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
+    KEYCLOAK_REDIRECT_URI: ${KEYCLOAK_REDIRECT_URI:-}
+    KEYCLOAK_LOGOUT_REDIRECT_URI: ${KEYCLOAK_LOGOUT_REDIRECT_URI:-}
+    KEYCLOAK_REQUIRED_ROLE: ${KEYCLOAK_REQUIRED_ROLE:-}
+    COOKIE_SECURE: ${COOKIE_SECURE:-0}
+    DATA_DIR: /data
+  volumes:
+    - scanner_data:/data
+  restart: unless-stopped
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  scanner:
+    <<: *scanscope
+    # 호스트 네트워크에서는 포트 매핑이 없으므로 앱이 호스트의 PORT에서 직접 대기한다.
+    command: ["sh", "-c", "exec uvicorn app:app --host 0.0.0.0 --port \"$${PORT}\""]
+  worker:
+    <<: *scanscope
+    command: ["python", "worker.py"]
+    # 종료 신호를 받으면 Nmap을 멈추고 그때까지의 결과를 저장한 뒤 작업을 '중단됨'으로 기록한다.
+    stop_grace_period: 30s
+
+volumes:
+  scanner_data:

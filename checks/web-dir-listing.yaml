@@ -1,0 +1,13 @@
+id: web-dir-listing
+name: 디렉터리 리스팅
+description: 메인 페이지가 디렉터리 목록(Index of /)을 보여 준다
+severity: medium
+order: 120
+match:
+  web: true
+rules:
+  - when:
+      title+body_head:        # 제목과 본문 앞 2000자를 이어 붙여 검사
+        regex: "Index of /|Directory listing for"
+    result: 불량
+    message: "디렉터리 리스팅"

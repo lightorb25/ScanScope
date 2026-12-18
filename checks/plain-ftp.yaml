@@ -1,0 +1,13 @@
+id: plain-ftp
+name: 평문 파일전송(FTP)
+description: TLS 없이 FTP 배너가 확인됨
+severity: medium
+order: 320
+match:
+  detected: [ftp, ftp/smtp]
+  tls: false
+rules:
+  - when:
+      banner: {contains: ftp}
+    result: 불량
+    message: "평문 파일전송(FTP)"

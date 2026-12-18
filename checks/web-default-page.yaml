@@ -1,0 +1,13 @@
+id: web-default-page
+name: 기본 설치 페이지 노출
+description: Apache/nginx/IIS/Tomcat 등의 설치 직후 기본 페이지
+severity: low
+order: 130
+match:
+  web: true
+rules:
+  - when:
+      title+body_head:
+        regex: "Apache2 .*Default Page|Welcome to nginx|IIS Windows Server|Apache Tomcat|It works!|Test Page for the|Welcome to CentOS|Default Web Site Page"
+    result: 불량
+    message: "기본 설치 페이지 노출"
