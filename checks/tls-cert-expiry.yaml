@@ -1,0 +1,16 @@
+id: tls-cert-expiry
+name: 인증서 만료/만료 임박
+description: 서버 인증서가 만료되었거나 30일 안에 만료
+severity: medium
+order: 220
+match:
+  tls: true
+rules:
+  - when:
+      cert_days_left: {lt: 0}
+    result: 불량
+    message: "인증서 만료"
+  - when:
+      cert_days_left: {lt: 30}
+    result: 불량
+    message: "인증서 만료 임박({cert_days_left}일)"

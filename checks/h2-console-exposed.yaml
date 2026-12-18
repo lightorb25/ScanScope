@@ -1,0 +1,12 @@
+id: h2-console-exposed
+name: H2 Console 노출
+description: H2 데이터베이스 웹 콘솔이 외부에 노출됨 — 임의 JDBC 접속·파일 접근 위험
+severity: high
+order: 160
+match:
+  web: true
+rules:
+  - when:
+      title+body: {regex: "H2 Console|H2 데이터베이스|org\\.h2\\.server"}
+    result: 불량
+    message: "H2 웹 콘솔 노출 (임의 DB 접속/파일 접근 위험)"

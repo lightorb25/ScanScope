@@ -1,0 +1,17 @@
+id: web-http-auth
+name: HTTP 인증 요구
+description: WWW-Authenticate 헤더로 브라우저 인증을 요구 (평문 HTTP + Basic 이면 따로 표시)
+severity: low
+order: 150
+match:
+  web: true
+rules:                       # 위에서부터 처음 맞는 규칙 하나만 적용
+  - when:
+      detected: http
+      auth: {contains: basic}
+    result: 불량
+    message: "HTTP 인증 요구 (평문 Basic)"
+  - when:
+      auth: {empty: false}
+    result: 정보
+    message: "HTTP 인증 요구"

@@ -1,0 +1,12 @@
+id: tls-old-version
+name: 구버전 TLS
+description: SSLv2/SSLv3/TLS1.0/TLS1.1 로 협상됨
+severity: medium
+order: 210
+match:
+  tls: true
+rules:
+  - when:
+      tls_version: [SSLv2, SSLv3, TLSv1, TLSv1.1]
+    result: 불량
+    message: "구버전 TLS({tls_version})"

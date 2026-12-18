@@ -1,0 +1,12 @@
+id: elasticsearch-no-auth
+name: Elasticsearch 인증 없음
+description: Elasticsearch REST(9200 등)에 인증 없이 접근 가능 — 색인 데이터 전체 노출
+severity: high
+order: 340
+match:
+  web: true
+rules:
+  - when:
+      body: {regex: "You Know, for Search"}
+    result: 불량
+    message: "Elasticsearch 무인증 노출 (인증 없이 REST 접근 가능)"

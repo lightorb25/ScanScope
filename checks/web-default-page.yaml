@@ -1,0 +1,17 @@
+id: web-default-page
+name: 기본 설치 페이지 노출
+description: Apache/nginx/IIS/Tomcat 등의 설치 직후 기본 페이지
+severity: low
+order: 130
+match:
+  web: true
+rules:
+  # 실제 기본 환영 페이지(200)에 고유 문구가 있을 때만. 404/에러 페이지에 서버·버전
+  # 문자열("Apache Tomcat/9.0.56" 등)만 든 경우는 노출로 보지 않는다(오탐 방지).
+  - when:
+      status:
+        eq: 200
+      title+body_head:
+        regex: "Apache2 .*Default Page|Welcome to nginx|IIS Windows Server|successfully installed Tomcat|It works!|Test Page for the|Welcome to CentOS|Default Web Site Page"
+    result: 불량
+    message: "기본 설치 페이지 노출"

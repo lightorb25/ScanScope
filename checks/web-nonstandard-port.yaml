@@ -1,0 +1,12 @@
+# 80/443 이 아닌 포트에서 웹 서비스가 응답하면 소견을 남긴다.
+id: web-nonstandard-port
+name: 비표준 포트 웹
+description: 80/443 이 아닌 포트에서 웹(HTTP/HTTPS) 응답
+severity: info
+order: 110
+match:
+  web: true
+  exclude_ports: [80, 443]
+rules:
+  - result: 정보
+    message: "비표준 포트 웹({port})"

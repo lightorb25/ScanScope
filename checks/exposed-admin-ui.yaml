@@ -1,0 +1,13 @@
+id: exposed-admin-ui
+name: 관리/모니터링 UI 노출
+description: Cerebro·Prometheus·Node Exporter·Konga·Rancher·Harbor·Nexus 등 관리/모니터링 화면 노출 — 기본 인증 여부 확인 필요
+severity: medium
+order: 148
+match:
+  web: true
+rules:
+  - when:
+      title:
+        regex: "Cerebro|Prometheus|Node Exporter|Konga|Rancher|Harbor|Sonatype Nexus|Kibana|StoreServ"
+    result: 정보
+    message: "관리/모니터링 UI 노출: {title} — 기본 인증·초기 계정 여부 확인 필요"

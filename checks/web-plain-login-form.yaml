@@ -1,0 +1,14 @@
+id: web-plain-login-form
+name: 평문 HTTP 로그인 폼
+description: 암호화되지 않은 HTTP 페이지에 비밀번호 입력란이 있다
+severity: medium
+order: 160
+match:
+  web: true
+  detected: [http]
+rules:
+  - when:
+      detected: http
+      body: {regex: "type=[\"']?password"}
+    result: 불량
+    message: "평문 HTTP 로그인 폼"

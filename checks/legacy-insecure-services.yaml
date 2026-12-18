@@ -1,0 +1,37 @@
+id: legacy-insecure-services
+name: 취약 레거시 서비스
+description: rlogin/rsh/rexec 등 r-services 와 finger·echo·chargen 같은 평문/불필요 레거시 서비스 포트 노출 탐지(식별 기반, 로그인·익스플로잇 없음)
+severity: high
+order: 180
+match:
+  ports: [7, 9, 11, 13, 15, 17, 19, 37, 69, 79, 512, 513, 514]
+rules:
+  # 해당 포트가 웹 등 다른 서비스로 재활용된 경우는 소견 없음(빈 메시지 → 이후 규칙 중단)
+  - when:
+      detected: [http, https]
+    result: 정보
+    message: ""
+  - when:
+      port: 512
+    result: 불량
+    message: "rexec(512/exec) 노출 — 평문 원격 명령 실행 서비스, 비활성화 권장"
+  - when:
+      port: 513
+    result: 불량
+    message: "rlogin(513/login) 노출 — 평문·호스트 신뢰 기반 원격 로그인, 비활성화 권장"
+  - when:
+      port: 514
+    result: 불량
+    message: "rsh/rshell(514/shell) 노출 — 평문·호스트 신뢰 기반 원격 셸, 비활성화 권장"
+  - when:
+      port: 79
+    result: 확인 필요
+    message: "finger(79) 노출 — 사용자 계정·접속 정보 노출 가능, 비활성화 권장"
+  - when:
+      port: 69
+    result: 확인 필요
+    message: "TFTP(69) 노출 — 인증 없는 파일 전송, 설정 파일 유출 위험"
+  - when:
+      port: {in: [7, 9, 11, 13, 15, 17, 19, 37]}
+    result: 확인 필요
+    message: "레거시 간이 서비스 노출({port}/{service}) — echo/discard/systat/daytime/netstat/qotd/chargen/time 등 불필요 서비스(일부는 DoS 증폭 악용), 비활성화 권장"
