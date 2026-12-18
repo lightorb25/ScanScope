@@ -1,0 +1,9 @@
+id: plain-telnet
+name: 평문 원격접속(Telnet)
+severity: high
+order: 310
+match:
+  detected: [telnet]
+rules:
+  - result: 불량
+    message: "평문 원격접속(Telnet)"

@@ -1,0 +1,13 @@
+id: web-admin-page
+name: 관리/로그인 페이지
+description: 제목·최종 URL·리다이렉트 주소에 관리자/로그인 화면 단서가 있다
+severity: low
+order: 140
+match:
+  web: true
+rules:
+  - when:
+      title+final_url+location:
+        regex: "admin|관리자|login|log in|sign in|로그인|console|dashboard|phpmyadmin|jenkins|grafana|kibana|swagger|webmin|portainer|management"
+    result: 정보
+    message: "관리/로그인 페이지"
