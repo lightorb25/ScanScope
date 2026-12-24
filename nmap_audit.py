@@ -1001,14 +1001,18 @@ class Prober:
             t.banner_raw = c.banner_raw
             t.tls = dict(c.tls) if c.tls else None
         if web:
-            t.web = {
-                "scheme": "https" if web is c.https else "http",
-                "status": web["last_status"], "status_chain": web["status"],
-                "title": web["title"], "server": web["server"], "final_url": web["final_url"],
-                "location": web["location"], "auth": web["auth"], "body": web["body"],
-                "headers": web["headers"],
-            }
+            t.web = self._web_fields(web, "https" if web is c.https else "http")
         return t
+
+    @staticmethod
+    def _web_fields(web: dict, scheme: str) -> dict:
+        """_http() 응답을 점검 모듈이 보는 web 값으로."""
+        return {
+            "scheme": scheme, "status": web["last_status"], "status_chain": web["status"],
+            "title": web["title"], "server": web["server"], "final_url": web["final_url"],
+            "location": web["location"], "auth": web["auth"], "body": web["body"],
+            "headers": web["headers"],
+        }
 
     def _takeover(self, rec: PortRecord) -> Optional[ProbeResult]:
         """포트를 전담하는 모듈(takeover=True) 중 처음 맞는 것을 실행. 없으면 None."""
@@ -1052,7 +1056,7 @@ class Prober:
             ip=rec.ip, port=rec.port, protocol=rec.protocol, hostname=rec.hostname,
             service=ident.get("service") or rec.service, product=ident.get("product", ""),
             version=ident.get("version", ""), detected=r.detected, responded=r.responded,
-            banner=r.banner)
+            banner=r.banner, banner_raw=r.banner.encode())
         if r.tls_version or r.cert_subject:
             t.tls = {"tls_version": r.tls_version, "tls_cipher": r.tls_cipher,
                      "cert_subject": r.cert_subject, "cert_san": r.cert_san,
@@ -1060,13 +1064,17 @@ class Prober:
                      "cert_days_left": r.cert_days_left}
         base = r.detected.split("/")[-1] if r.detected.startswith("tls/") else r.detected
         if base in ("http", "https") or r.http_status:
-            nums = re.findall(r"\d+", r.http_status or "")
-            t.web = {
-                "scheme": "https" if base == "https" else "http",
-                "status": int(nums[-1]) if nums else None, "status_chain": r.http_status,
-                "title": r.http_title, "server": r.http_server, "final_url": r.http_final_url,
-                "location": "", "auth": "", "body": "", "headers": "",
-            }
+            # 본문·헤더는 저장하지 않으므로 첫 페이지만 새로 받는다. 없이 평가하면 본문을 보는 모듈이
+            # '소견 없음'이 되어 이전 소견을 지운다. 받지 못하면 처음부터 다시 식별한다.
+            scheme = "https" if base == "https" else "http"
+            web, _ = self._http(scheme, rec.ip, rec.port)
+            if web is None or (scheme == "http" and web["wants_tls"]):
+                return self.probe(rec)
+            r.http_status, r.http_title = web["status"], web["title"]
+            r.http_server = clean(web["server"], 200)
+            r.http_final_url = web["final_url"]
+            r.http_response = clean(web["summary"], self.cfg.text_len)
+            t.web = self._web_fields(web, scheme)
         base_findings: list = []
         try:
             ct = json.loads(ident.get("check_trace") or "")

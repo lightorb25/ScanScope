@@ -449,7 +449,7 @@ def stored_identities(job, jlog):
             raw = json.loads(row['raw'])
         except (ValueError, TypeError):
             continue
-        if (raw.get('detected') or '') in ('', 'not-run', 'skipped'):
+        if (raw.get('detected') or '') in ('', 'not-run', 'skipped', 'error', 'unreachable', 'silent'):
             continue
         out[(row['ip'], int(row['port']), row['protocol'])] = raw
     return out

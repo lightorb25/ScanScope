@@ -541,7 +541,7 @@ def audit_form(sources, source_id=None, ips='', selected=None):
     return f'''<form action="/audits" method="post"><div class="field"><label for="audit-source">점검할 스캔 결과</label><select id="audit-source" name="source" required>{opts}</select></div>
     <div class="field"><label for="audit-ips">대상 IP (선택)</label><textarea id="audit-ips" name="ips" rows="3" placeholder="비워 두면 스캔에서 찾은 IP 전체를 점검합니다&#10;10.0.0.5, 10.0.0.9">{escape(ips)}</textarea><p class="hint">일부 IP만 점검하려면 줄바꿈이나 쉼표로 구분해 입력하세요.</p></div>
     <fieldset class="port-scope"><legend>점검 모듈</legend>{module_picker(selected)}<p class="hint">모듈은 대상 포트·서비스가 맞을 때만 실행됩니다. 기본 선택은 <a href="/checks">점검 모듈</a> 화면의 켜기/끄기를 따릅니다.</p></fieldset>
-    <fieldset class="port-scope"><legend>속도 옵션</legend><label class="check"><input type="checkbox" name="reuse_identify" value="1"> 저장된 식별 정보 재사용 (빠름)</label><p class="hint">이전 점검이 저장한 서비스 식별(종류·제목·TLS)을 그대로 쓰고 재프로빙을 건너뜁니다. 기본계정·요청형 등 능동 모듈은 그대로 접속합니다. 최신성이 떨어질 수 있어 기본은 꺼짐이며, 식별을 새로 하려면 체크를 끄세요. (이전 점검이 없던 포트는 자동으로 새로 식별합니다.)</p></fieldset>
+    <fieldset class="port-scope"><legend>속도 옵션</legend><label class="check"><input type="checkbox" name="reuse_identify" value="1"> 저장된 식별 정보 재사용 (빠름)</label><p class="hint">이전 점검이 저장한 서비스 식별(종류·제목·TLS)을 그대로 쓰고 재프로빙을 건너뜁니다(웹 포트는 첫 페이지만 새로 받습니다). 기본계정·요청형 등 능동 모듈은 그대로 접속합니다. 최신성이 떨어질 수 있어 기본은 꺼짐이며, 식별을 새로 하려면 체크를 끄세요. (이전 점검이 없던 포트는 자동으로 새로 식별합니다.)</p></fieldset>
     <button class="primary">▶ 점검 시작</button></form><script src="/static/modules.js?v={ASSET_VERSION}" defer></script>'''
 
 @app.get('/audits/new')
@@ -567,6 +567,12 @@ def create_audit(db, source, checks, ips=None, rerun_of=None, reuse_identify=Fal
     if reuse_identify: cfg['reuse_identify'] = True
     cur = db.execute('INSERT INTO jobs(kind,target,status,config,source_job,rerun_of) VALUES (?,?,?,?,?,?)', ('audit', source['target'], 'queued', json.dumps(cfg), source['id'], rerun_of))
     return cur.lastrowid
+
+def merged_checks(selections):
+    """여러 점검의 모듈 선택을 합친다. None(사용 중인 모듈 전체)이 섞이면 지금 켜진 모듈로 바꿔 합친다."""
+    if all(sel is None for sel in selections): return None
+    enabled = [r['mf'].key for r in all_modules() if r['enabled'] and not r['errors']] if None in selections else []
+    return sorted(set(enabled).union(*(sel for sel in selections if sel is not None)))
 
 @app.post('/audits')
 async def start_audit(request: Request):
@@ -670,15 +676,15 @@ async def rerun_job(jid:int, request: Request):
         if job['kind'] == 'upload' and not (job['xml_path'] and Path(job['xml_path']).exists()):
             raise HTTPException(400, '원본 XML 파일이 없어 다시 실행할 수 없습니다')
         if job['kind'] == 'scan': validate_target(job['target'])
-        # 조치 확인: 같은 대상을 다시 스캔하고, 마지막 점검과 같은 모듈로 이어서 점검해 소견을 비교한다.
+        # 조치 확인: 같은 대상을 다시 스캔하고, 그 스캔에 실행했던 모든 모듈로 이어서 점검해 소견을 비교한다.
         if is_combined(job):
             checks, compare = None, jid
         else:
-            last = db.execute("SELECT id,config FROM jobs WHERE kind='audit' AND source_job=? AND status='completed' ORDER BY id DESC LIMIT 1", (jid,)).fetchone()
+            done = db.execute("SELECT id,config FROM jobs WHERE kind='audit' AND source_job=? AND status='completed' ORDER BY id DESC", (jid,)).fetchall()
             follow = cfg.get('auto_audit')
-            checks = job_config(last).get('checks') if last else (follow or {}).get('checks')
-            compare = last['id'] if last else None
-            auto = bool(last or follow)
+            checks = merged_checks([job_config(a).get('checks') for a in done]) if done else (follow or {}).get('checks')
+            compare = done[0]['id'] if done else None
+            auto = bool(done or follow)
         new_cfg = discovery_config(cfg.get('port_scope'), checks, is_combined(job) or auto, compare)
         if cfg.get('ports') and not cfg.get('port_scope'): new_cfg['ports'] = cfg['ports']
         if job['kind'] == 'upload': new_cfg.pop('port_scope', None)
@@ -716,7 +722,12 @@ def job_detail(jid:int, request: Request, network:str=''):
         hosts = db.execute('SELECT count(DISTINCT ip) FROM results WHERE job_id=?', (jid,)).fetchone()[0]
         compare = None
         if job['rerun_of'] and job['status'] not in ACTIVE and (job['kind'] == 'audit' or is_combined(job)):
-            before = finding_keys(db.execute('SELECT ip,port,protocol,detected,findings FROM results WHERE job_id=?', (job['rerun_of'],)).fetchall())
+            prev = db.execute('SELECT kind,source_job FROM jobs WHERE id=?', (job['rerun_of'],)).fetchone()
+            if prev and prev['kind'] == 'audit' and prev['source_job'] != job['source_job']:
+                # 재스캔 후 점검: 이전 스캔에 실행했던 모든 점검을 합친 소견과 비교한다.
+                before = finding_keys(audited_findings(db, prev['source_job'], job['rerun_of']))
+            else:
+                before = finding_keys(db.execute('SELECT ip,port,protocol,detected,findings FROM results WHERE job_id=?', (job['rerun_of'],)).fetchall())
             after = finding_keys(db.execute('SELECT ip,port,protocol,detected,findings FROM results WHERE job_id=?', (jid,)).fetchall())
             compare = (before, after)
         discovery = is_discovery(job) and not is_combined(job)
@@ -748,12 +759,12 @@ def job_detail(jid:int, request: Request, network:str=''):
         actions = f'<form method="post" action="/jobs/{jid}/cancel" data-confirm="{confirm_msg}"><button class="danger" {"disabled" if job["cancel_requested"] else ""}>{label}</button></form>'
     else:
         if discovery:
-            rerun = '<button class="secondary" title="같은 대상을 다시 스캔하고, 마지막 점검과 같은 모듈로 이어서 점검해 조치 여부를 확인합니다">↻ 재스캔</button>'
+            rerun = '<button class="secondary" title="같은 대상을 다시 스캔하고, 이 스캔에 실행했던 모든 모듈로 이어서 점검해 조치 여부를 확인합니다">↻ 재스캔</button>'
             run = f'<a class="primary" href="/audits/new?source={jid}">▶ 모듈 점검</a>' if scan_usable(job) else ''
         else:
             rerun = '<button class="primary" title="같은 스캔 결과에 같은 모듈로 다시 점검합니다">↻ 재점검</button>'
             run = ''
-        reuse_opt = ('<label class="check inline" title="저장된 식별 정보를 재사용해 재프로빙 없이 선택 모듈을 평가합니다(기본계정·요청형 등 능동 모듈은 접속). 조치 확인에는 끄세요."><input type="checkbox" name="reuse_identify" value="1"> 저장된 식별 재사용</label>' if job['kind'] == 'audit' else '')
+        reuse_opt = ('<label class="check inline" title="저장된 식별 정보를 재사용해 재프로빙 없이 선택 모듈을 평가합니다(웹 포트는 첫 페이지만 새로 받고, 기본계정·요청형 등 능동 모듈은 접속). 조치 확인에는 끄세요."><input type="checkbox" name="reuse_identify" value="1"> 저장된 식별 재사용</label>' if job['kind'] == 'audit' else '')
         actions = f'<div class="titleactions">{run}<form method="post" action="/jobs/{jid}/rerun" class="rerunform">{reuse_opt}{rerun}</form><a class="ghostdanger" href="/jobs/{jid}/delete">기록 삭제</a></div>'
     alert = ''
     if job['error'] and not active:
@@ -911,41 +922,69 @@ def _parse_check_trace(row):
     except (ValueError, TypeError, AttributeError):
         return None
 
+# 실제로 점검하지 못한 행. 이 행이 최신이어도 이전 점검의 소견을 가리지 않게 한다.
+NOT_CHECKED = ('skipped', 'not-run', 'error')
+
+def covers(newer, older):
+    """새 점검들(newer: 모듈 키 집합 목록, None = 전체)이 과거 점검의 모듈(older)을 모두 다시 돌렸는지."""
+    if None in newer: return True
+    return older is not None and set(older) <= set().union(*newer)
+
 def merge_audit_ports(ip, sources, by_job):
     """같은 스캔의 여러 점검(sources, 최신 우선)을 IP·포트·모듈 단위로 병합한다.
-    포트의 식별 정보·식별 단계 소견은 가장 최신 점검에서, 모듈 소견은 그 모듈을 마지막으로
-    돌린 점검에서 가져온다(= 다른 모듈은 누적, 같은 모듈은 최신으로 갱신)."""
+    포트의 식별 정보·식별 단계 소견은 실제로 점검한 가장 최신 행에서, 모듈 소견은 그 모듈을 마지막으로
+    돌린 점검에서 가져온다(= 다른 모듈은 누적, 같은 모듈은 최신으로 갱신). 모듈 하나가 소견을 여러 건
+    내면 모두 유지하고, 모듈이 오류로 끝난 점검은 판정으로 보지 않아 이전 결과를 남긴다."""
     merged = {}
     for src in sources:   # 최신 점검부터
+        checks = job_config(src).get('checks')
         for r in by_job.get(src['id'], {}).get(ip, ()):
             key = (r['port'], r['protocol'] or '')
-            m = merged.get(key)
-            if m is None:
-                m = merged[key] = {'first': r, 'base': None, 'modules': {}, 'order': []}
+            m = merged.setdefault(key, {'first': r, 'base': None, 'modules': {}, 'legacy': [], 'ran': []})
+            if r['detected'] in NOT_CHECKED:
+                continue
+            if m['first']['detected'] in NOT_CHECKED:
+                m['first'] = r
             ct = _parse_check_trace(r)
-            if m['base'] is None and ct is not None:
-                m['base'] = ct.get('base') or []
-            for e in (ct.get('modules') if ct else ()):
-                cid = e.get('id')
-                if cid and cid not in m['modules']:
-                    m['modules'][cid] = e
-                    m['order'].append(cid)
+            if ct is not None:
+                if m['base'] is None:
+                    m['base'] = ct.get('base') or []
+                found = {}   # 이 점검의 모듈별 결과(한 모듈이 여러 건일 수 있다)
+                for e in ct.get('modules') or ():
+                    if e.get('id') and e.get('status') != '오류':
+                        found.setdefault(e['id'], []).append(e)
+                for cid, entries in found.items():
+                    m['modules'].setdefault(cid, entries)
+            elif r['findings'] and not covers(m['ran'], checks):
+                # 모듈별 기록이 없는 과거 점검: 이후에 같은 모듈을 모두 다시 돌리지 않았으면 소견을 남긴다.
+                m['legacy'].append(r['findings'])
+            if r['detected'] != 'unreachable':
+                m['ran'].append(checks)
     out = []
     for (port, proto), m in merged.items():
         first = m['first']
-        if m['base'] is None:   # 하위호환: 모듈 소견 기록이 없는 과거 점검 → 그대로
-            findings_str = first['findings'] or ''
+        if first['detected'] in NOT_CHECKED:   # 한 번도 점검하지 못한 포트: 생략 사유를 그대로
+            msgs = [first['findings'] or '']
         else:
-            msgs = list(m['base'])
-            for cid in m['order']:
-                e = m['modules'][cid]
-                if e.get('message') and e.get('status') in FINDING_STATUSES:
-                    msgs.append(e['message'])
-            findings_str = '; '.join(msgs)
+            msgs = list(m['base'] or ())
+            msgs += [e['message'] for entries in m['modules'].values() for e in entries
+                     if e.get('message') and e.get('status') in FINDING_STATUSES]
+            for text in m['legacy']:
+                msgs += text.split('; ')
         out.append(dict(ip=ip, network=first['network'], port=port, protocol=proto,
                         state=first['state'], service=first['service'], detected=first['detected'],
-                        findings=findings_str, http_title=first['http_title']))
+                        findings='; '.join(dict.fromkeys(filter(None, msgs))), http_title=first['http_title']))
     return sorted(out, key=lambda r: (r['port'], r['protocol'] or ''))
+
+def audited_findings(db, scan_id, upto):
+    """스캔 하나에 대해 upto 번까지 실행한 점검들을 모듈 단위로 합친 결과 행(재스캔 전후 비교용)."""
+    sources = db.execute("SELECT id,config FROM jobs WHERE kind='audit' AND source_job=? AND status='completed' AND id<=? ORDER BY id DESC", (scan_id, upto)).fetchall()
+    by_job, ips = {}, set()
+    for src in sources:
+        for r in db.execute('SELECT * FROM results WHERE job_id=?', (src['id'],)):
+            by_job.setdefault(src['id'], {}).setdefault(r['ip'], []).append(r)
+            ips.add(r['ip'])
+    return [row for ip in ips for row in merge_audit_ports(ip, sources, by_job)]
 
 def latest_ip_status():
     """IP별 최신 상태. 포트 목록은 그 IP를 마지막으로 스캔한 작업에서, 소견은 그 스캔을 점검한
